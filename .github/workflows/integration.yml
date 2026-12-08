@@ -1,0 +1,139 @@
+name: Integration
+
+# The integration tests of the four packages against the 3-node cluster in
+# cluster/. The packages' own CI runs unit tests only
+# (--ignore=tests/integration) and installs siblings from PyPI; here the five
+# repos are checked out side by side, so [tool.uv.sources] links them and
+# scripts/run-tests.sh runs exactly as it does locally.
+#
+# Nightly and on changes to this repo, the four packages are tested at main.
+# A manual run can pick another branch, tag or SHA for each package.
+
+on:
+  schedule:
+    - cron: "23 5 * * *"  # nightly, 05:23 UTC
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      wire-ref:
+        description: python-dqlite-wire branch, tag or SHA
+        type: string
+        default: main
+      client-ref:
+        description: python-dqlite-client branch, tag or SHA
+        type: string
+        default: main
+      dbapi-ref:
+        description: python-dqlite-dbapi branch, tag or SHA
+        type: string
+        default: main
+      sqlalchemy-ref:
+        description: sqlalchemy-dqlite branch, tag or SHA
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integration:
+    name: Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    # inputs.* is empty on every trigger but workflow_dispatch, hence
+    # the `|| 'main'` fallbacks.
+    - uses: actions/checkout@v6
+      with:
+        path: python-dqlite-dev
+        persist-credentials: false
+    - uses: actions/checkout@v6
+      with:
+        repository: letsdiscodev/python-dqlite-wire
+        ref: ${{ inputs.wire-ref || 'main' }}
+        path: python-dqlite-wire
+        persist-credentials: false
+    - uses: actions/checkout@v6
+      with:
+        repository: letsdiscodev/python-dqlite-client
+        ref: ${{ inputs.client-ref || 'main' }}
+        path: python-dqlite-client
+        persist-credentials: false
+    - uses: actions/checkout@v6
+      with:
+        repository: letsdiscodev/python-dqlite-dbapi
+        ref: ${{ inputs.dbapi-ref || 'main' }}
+        path: python-dqlite-dbapi
+        persist-credentials: false
+    - uses: actions/checkout@v6
+      with:
+        repository: letsdiscodev/sqlalchemy-dqlite
+        ref: ${{ inputs.sqlalchemy-ref || 'main' }}
+        path: sqlalchemy-dqlite
+        persist-credentials: false
+    - name: Commits under test
+      run: |
+        {
+          echo "### Commits under test"
+          echo
+          for repo in python-dqlite-dev python-dqlite-wire python-dqlite-client python-dqlite-dbapi sqlalchemy-dqlite; do
+            echo "- \`$repo\` \`$(git -C "$repo" rev-parse HEAD)\`"
+          done
+        } | tee -a "$GITHUB_STEP_SUMMARY"
+    - uses: astral-sh/setup-uv@v7
+      with:
+        python-version: "3.13"
+    - name: Install
+      run: |
+        for pkg in python-dqlite-wire python-dqlite-client python-dqlite-dbapi sqlalchemy-dqlite; do
+          (cd "$pkg" && uv sync --extra dev)
+        done
+    # --strict: a missing package checkout fails the run instead of being
+    # skipped. CI=true (set by the runner) makes failing steps print their
+    # complete output.
+    - name: Lint, type-check, unit + integration tests
+      run: ./python-dqlite-dev/scripts/run-tests.sh --strict
+    - name: Cluster logs on failure
+      if: failure()
+      run: docker compose -f python-dqlite-dev/cluster/docker-compose.yml logs --tail 200
+    - name: Stop the cluster
+      if: always()
+      run: docker compose -f python-dqlite-dev/cluster/docker-compose.yml down -v
+
+  # Nobody watches the Actions tab of this repo, so a failed nightly run
+  # opens an issue, or comments on the one that is already open. Pull
+  # request, push and manual runs report to whoever started them.
+  report-nightly-failure:
+    name: Report nightly failure
+    needs: integration
+    if: >-
+      always() && github.event_name == 'schedule'
+      && needs.integration.result != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+    - name: Open or update the issue
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        RESULT: ${{ needs.integration.result }}
+      run: |
+        title="Nightly integration run failed"
+        body="The scheduled integration run ended with result \`$RESULT\`: $RUN_URL"
+        number="$(gh issue list --state open --search "in:title \"$title\"" \
+          --json number,title \
+          --jq 'map(select(.title == "Nightly integration run failed")) | .[0].number // empty')"
+        if [ -n "$number" ]; then
+          gh issue comment "$number" --body "$body"
+        else
+          gh issue create --title "$title" --body "$body"
+        fi

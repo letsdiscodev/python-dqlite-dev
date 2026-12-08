@@ -26,7 +26,8 @@ from this repo:
 ```
 
 If a sibling is missing, that package is reported as `SKIP` and the
-runner continues.
+runner continues. With `--strict` a missing sibling is a failure
+instead; CI uses it so that a bad checkout cannot produce a green run.
 
 ### Modes
 
@@ -36,10 +37,13 @@ runner continues.
 ./scripts/run-tests.sh --no-lint    # skip ruff + mypy
 ./scripts/run-tests.sh --no-cluster # tests against an already-running cluster
 ./scripts/run-tests.sh --optimize   # also run the unit suites under PYTHONOPTIMIZE=1
+./scripts/run-tests.sh --strict     # a missing sibling package is a failure, not a SKIP
 ```
 
 The runner exits non-zero if any per-package step fails and prints a
-failure list at the end.
+failure list at the end. A failing step prints a short excerpt of
+its output; when the `CI` environment variable is set (GitHub Actions
+sets it) it prints the complete output.
 
 ### Cluster env vars
 

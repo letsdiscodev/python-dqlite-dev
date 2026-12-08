@@ -23,6 +23,11 @@
 #                                        # that would silently disappear under ``python -O``.
 #                                        # Runs after the normal suite; opt-in because
 #                                        # the -O run roughly doubles the wall-clock budget.
+#   ./scripts/run-tests.sh --strict     # a missing sibling package is a failure, not a SKIP
+#                                        # (CI uses this so a bad checkout cannot pass).
+#
+# When the CI environment variable is set, a failing step prints its
+# complete output instead of a short excerpt.
 
 set -euo pipefail
 
@@ -66,6 +71,7 @@ UNIT_ONLY=false
 RUN_LINT=true
 START_CLUSTER=true
 RUN_OPTIMIZE=false
+STRICT=false
 
 for arg in "$@"; do
     case "$arg" in
@@ -73,8 +79,9 @@ for arg in "$@"; do
         --no-lint)    RUN_LINT=false ;;
         --no-cluster) START_CLUSTER=false ;;
         --optimize)   RUN_OPTIMIZE=true ;;
+        --strict)     STRICT=true ;;
         --help|-h)
-            sed -n '16,25s/^# \?//p' "$0"
+            sed -n '16,30s/^# \?//p' "$0"
             exit 0
             ;;
         *)
@@ -95,6 +102,19 @@ skip() { echo -e "    ${YELLOW}SKIP${RESET} $1"; }
 
 record_pass() { passed=$((passed + 1)); ok "$1"; }
 record_fail() { failed=$((failed + 1)); failures+=("$1"); fail "$1"; }
+
+# Print the output of a failed step: a short excerpt for a developer
+# at a terminal ("$@" is the filter, e.g. ``tail -20``), everything
+# in CI, where the log is the only way to diagnose the failure.
+show_failure_output() {
+    local output=$1
+    shift
+    if [ -n "${CI:-}" ]; then
+        printf '%s\n' "$output"
+    else
+        printf '%s\n' "$output" | "$@" || true
+    fi
+}
 
 # --- Cluster management ---
 
@@ -136,34 +156,40 @@ run_package_tests() {
     local pkg_dir="$WORKSPACE_DIR/$pkg"
 
     if [ ! -d "$pkg_dir" ]; then
-        skip "$pkg (directory not found at $pkg_dir)"
+        if [ "$STRICT" = true ]; then
+            record_fail "$pkg: directory not found at $pkg_dir"
+        else
+            skip "$pkg (directory not found at $pkg_dir)"
+        fi
         return
     fi
 
     log "Testing $pkg"
 
     if [ "$RUN_LINT" = true ]; then
+        local lint_output
         printf "    ruff check... "
-        if (cd "$pkg_dir" && uv run ruff check src tests) >/dev/null 2>&1; then
+        if lint_output=$(cd "$pkg_dir" && uv run ruff check src tests 2>&1); then
             echo -e "${GREEN}OK${RESET}"
         else
             record_fail "$pkg: ruff check"
-            (cd "$pkg_dir" && uv run ruff check src tests) 2>&1 | head -20
+            show_failure_output "$lint_output" head -20
         fi
 
         printf "    ruff format... "
-        if (cd "$pkg_dir" && uv run ruff format --check src tests) >/dev/null 2>&1; then
+        if lint_output=$(cd "$pkg_dir" && uv run ruff format --check src tests 2>&1); then
             echo -e "${GREEN}OK${RESET}"
         else
             record_fail "$pkg: ruff format"
+            show_failure_output "$lint_output" head -20
         fi
 
         printf "    mypy... "
-        if (cd "$pkg_dir" && uv run mypy src tests) >/dev/null 2>&1; then
+        if lint_output=$(cd "$pkg_dir" && uv run mypy src tests 2>&1); then
             echo -e "${GREEN}OK${RESET}"
         else
             record_fail "$pkg: mypy"
-            (cd "$pkg_dir" && uv run mypy src tests) 2>&1 | tail -5
+            show_failure_output "$lint_output" tail -5
         fi
     fi
 
@@ -180,7 +206,7 @@ run_package_tests() {
         record_pass "$pkg: $summary"
     else
         record_fail "$pkg: pytest"
-        echo "$output" | tail -20
+        show_failure_output "$output" tail -20
     fi
 
     # SA dialect compliance suite — sqlalchemy-dqlite only.
@@ -198,7 +224,7 @@ run_package_tests() {
             echo -e "${GREEN}OK${RESET} ($sa_summary)"
         else
             record_fail "$pkg: SA compliance suite"
-            echo "$sa_output" | tail -20
+            show_failure_output "$sa_output" tail -20
         fi
     fi
 }
@@ -257,13 +283,12 @@ if [ "$RUN_OPTIMIZE" = true ]; then
         if [ -d "$pkg_dir/tests/integration" ]; then
             opt_pytest_args+=(--ignore=tests/integration)
         fi
-        if (cd "$pkg_dir" && PYTHONOPTIMIZE=1 uv run pytest "${opt_pytest_args[@]}") \
-                >/dev/null 2>&1; then
+        if opt_output=$(cd "$pkg_dir" \
+                && PYTHONOPTIMIZE=1 uv run pytest "${opt_pytest_args[@]}" 2>&1); then
             echo -e "${GREEN}OK${RESET}"
         else
             record_fail "$pkg: pytest under PYTHONOPTIMIZE=1"
-            (cd "$pkg_dir" && PYTHONOPTIMIZE=1 uv run pytest "${opt_pytest_args[@]}") 2>&1 \
-                | tail -20
+            show_failure_output "$opt_output" tail -20
         fi
     done
 fi

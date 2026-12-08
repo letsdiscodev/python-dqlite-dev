@@ -96,6 +96,8 @@ Other modes:
 ./scripts/run-tests.sh --unit         # unit tests only — no cluster needed
 ./scripts/run-tests.sh --no-cluster   # tests against an already-running cluster
 ./scripts/run-tests.sh --no-lint      # skip ruff + mypy
+./scripts/run-tests.sh --optimize     # also run the unit suites under PYTHONOPTIMIZE=1
+./scripts/run-tests.sh --strict       # a missing sibling package fails the run
 ```
 
 To run a single package's tests by hand against this cluster, no
@@ -111,6 +113,51 @@ cd ../python-dqlite-client && uv run pytest tests/integration/
 See `cluster/README.md` for cluster shape, ports, and the published
 image's provenance (canonical/dqlite v1.18.5 + a local patch for
 [canonical/dqlite#882](https://github.com/canonical/dqlite/issues/882)).
+
+## CI
+
+`.github/workflows/integration.yml` checks out this repo and the four
+packages side by side on a GitHub-hosted runner and runs
+`scripts/run-tests.sh --strict`: lint, type-check, unit and
+integration tests against the 3-node cluster, and the SQLAlchemy
+compliance suite. The packages' own CI runs unit tests only, so this
+is the only place the integration suites run automatically. The run
+summary lists the five commits that were tested.
+
+It runs:
+
+- every night (05:23 UTC), with the four packages at `main`;
+- on pull requests to this repo and on pushes to its `main`, with the
+  four packages at `main`;
+- by hand, with a branch, tag or SHA of your choice for each package:
+
+  ```bash
+  gh workflow run integration.yml -R letsdiscodev/python-dqlite-dev \
+      -f dbapi-ref=my-branch -f client-ref=my-branch
+  ```
+
+  (or *Actions → Integration → Run workflow*). Inputs left out default
+  to `main`. Add `--ref <branch>` to use a branch of this repo.
+
+When the nightly run fails, the workflow opens an issue titled
+"Nightly integration run failed" in this repo, or comments on that
+issue if it is still open, with a link to the run. Close the issue
+once the failure is fixed. Pull-request, push and manual runs do not
+touch the issue.
+
+**The nightly schedule stops by itself.** GitHub disables scheduled
+workflows in a public repository after 60 days without repository
+activity (it emails the repository admins shortly before, and the
+Actions tab then shows "This scheduled workflow is disabled"). Pull
+requests, pushes and manual runs still work in that state. To get
+the nightly run back, press *Enable workflow* on the workflow's page
+in the Actions tab, or run:
+
+```bash
+gh workflow enable integration.yml -R letsdiscodev/python-dqlite-dev
+```
+
+Any commit pushed to this repo restarts the 60-day clock.
 
 ## License
 
