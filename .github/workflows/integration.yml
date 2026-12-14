@@ -91,20 +91,25 @@ jobs:
         python-version: "3.13"
     - name: Install
       run: |
-        for pkg in python-dqlite-wire python-dqlite-client python-dqlite-dbapi sqlalchemy-dqlite; do
+        for pkg in python-dqlite-wire python-dqlite-client python-dqlite-dbapi sqlalchemy-dqlite python-dqlite-dev; do
           (cd "$pkg" && uv sync --extra dev)
         done
     # --strict: a missing package checkout fails the run instead of being
-    # skipped. CI=true (set by the runner) makes failing steps print their
-    # complete output.
+    # skipped. --netfault: also the tests that partition the second cluster
+    # (cluster/docker-compose.netfault.yml). CI=true (set by the runner) makes
+    # failing steps print their complete output.
     - name: Lint, type-check, unit + integration tests
-      run: ./python-dqlite-dev/scripts/run-tests.sh --strict
+      run: ./python-dqlite-dev/scripts/run-tests.sh --strict --netfault
     - name: Cluster logs on failure
       if: failure()
-      run: docker compose -f python-dqlite-dev/cluster/docker-compose.yml logs --tail 200
+      run: |
+        docker compose -f python-dqlite-dev/cluster/docker-compose.yml logs --tail 200
+        docker compose -f python-dqlite-dev/cluster/docker-compose.netfault.yml logs --tail 200
     - name: Stop the cluster
       if: always()
-      run: docker compose -f python-dqlite-dev/cluster/docker-compose.yml down -v
+      run: |
+        docker compose -f python-dqlite-dev/cluster/docker-compose.yml down -v
+        docker compose -f python-dqlite-dev/cluster/docker-compose.netfault.yml down -v
 
   # Nobody watches the Actions tab of this repo, so a failed nightly run
   # opens an issue, or comments on the one that is already open. Pull

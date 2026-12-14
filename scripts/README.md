@@ -38,7 +38,12 @@ instead; CI uses it so that a bad checkout cannot produce a green run.
 ./scripts/run-tests.sh --no-cluster # tests against an already-running cluster
 ./scripts/run-tests.sh --optimize   # also run the unit suites under PYTHONOPTIMIZE=1
 ./scripts/run-tests.sh --strict     # a missing sibling package is a failure, not a SKIP
+./scripts/run-tests.sh --netfault   # also run the tests that partition a second cluster
 ```
+
+The testlib's own checks (ruff, mypy and `testlib/tests`) run first in
+every mode. `--netfault` sets `DQLITE_NETFAULT=1`; see "Faults" in
+`testlib/README.md`.
 
 The runner exits non-zero if any per-package step fails and prints a
 failure list at the end. A failing step prints a short excerpt of

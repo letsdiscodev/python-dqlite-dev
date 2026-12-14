@@ -8,10 +8,13 @@ documented in ``python-dqlite-dev/testlib/README.md``).
 from __future__ import annotations
 
 import os
+from collections.abc import Iterator
 
 import pytest
 
 from dqlitetestlib.cluster_control import TestClusterControl
+from dqlitetestlib.netfault import NetfaultCluster
+from dqlitetestlib.proxy import FaultProxy
 
 
 def _addresses_from_env() -> list[str]:
@@ -36,3 +39,27 @@ def cluster_control() -> TestClusterControl:
     teardown — this fixture does not snapshot or revert state.
     """
     return TestClusterControl(_addresses_from_env())
+
+
+@pytest.fixture
+def fault_proxy() -> Iterator[FaultProxy]:
+    """A :class:`FaultProxy`; pass ``fault_proxy.dial`` as ``dial_func``."""
+    proxy = FaultProxy()
+    yield proxy
+    proxy.close_sessions()
+
+
+@pytest.fixture(scope="session")
+def netfault_cluster() -> Iterator[NetfaultCluster]:
+    """The partitionable cluster, started for the session and removed after it.
+
+    Opt-in: tests that use it are skipped unless ``DQLITE_NETFAULT=1``.
+    """
+    if os.environ.get("DQLITE_NETFAULT") != "1":
+        pytest.skip("netfault tests are opt-in: set DQLITE_NETFAULT=1 (run-tests.sh --netfault)")
+    cluster = NetfaultCluster()
+    cluster.up()
+    try:
+        yield cluster
+    finally:
+        cluster.down()

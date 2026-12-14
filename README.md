@@ -34,7 +34,8 @@ that contributors clone alongside the four production packages.
 │   │   ├── run-tests.sh           # runs lint + tests across all 4 packages
 │   │   ├── check-commit-msg.sh    # commit-message rule shared by the 4 packages
 │   │   └── README.md
-│   └── testlib/                   # dqlitetestlib: TestClusterControl + fixtures
+│   ├── testlib/                   # dqlitetestlib: cluster control, fault helpers, fixtures
+│   └── pyproject.toml             # ruff, mypy and pytest settings for the testlib
 ├── python-dqlite-wire/
 ├── python-dqlite-client/
 ├── python-dqlite-dbapi/
@@ -118,9 +119,9 @@ image's provenance (canonical/dqlite v1.18.5 + a local patch for
 
 `.github/workflows/integration.yml` checks out this repo and the four
 packages side by side on a GitHub-hosted runner and runs
-`scripts/run-tests.sh --strict`: lint, type-check, unit and
-integration tests against the 3-node cluster, and the SQLAlchemy
-compliance suite. The packages' own CI runs unit tests only, so this
+`scripts/run-tests.sh --strict --netfault`: lint, type-check, unit and
+integration tests against the 3-node cluster, the tests that partition
+a second cluster, and the SQLAlchemy compliance suite. The packages' own CI runs unit tests only, so this
 is the only place the integration suites run automatically. The run
 summary lists the five commits that were tested.
 

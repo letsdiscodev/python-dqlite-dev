@@ -25,6 +25,8 @@
 #                                        # the -O run roughly doubles the wall-clock budget.
 #   ./scripts/run-tests.sh --strict     # a missing sibling package is a failure, not a SKIP
 #                                        # (CI uses this so a bad checkout cannot pass).
+#   ./scripts/run-tests.sh --netfault   # also run the tests that partition a second cluster
+#                                        # (started and removed by the tests themselves).
 #
 # When the CI environment variable is set, a failing step prints its
 # complete output instead of a short excerpt.
@@ -72,6 +74,7 @@ RUN_LINT=true
 START_CLUSTER=true
 RUN_OPTIMIZE=false
 STRICT=false
+NETFAULT=false
 
 for arg in "$@"; do
     case "$arg" in
@@ -80,8 +83,9 @@ for arg in "$@"; do
         --no-cluster) START_CLUSTER=false ;;
         --optimize)   RUN_OPTIMIZE=true ;;
         --strict)     STRICT=true ;;
+        --netfault)   NETFAULT=true ;;
         --help|-h)
-            sed -n '16,30s/^# \?//p' "$0"
+            sed -n '16,32s/^# \?//p' "$0"
             exit 0
             ;;
         *)
@@ -229,6 +233,44 @@ run_package_tests() {
     fi
 }
 
+# The testlib's own checks: no cluster needed.
+run_testlib_checks() {
+    log "Testing python-dqlite-dev (testlib)"
+    local output
+    if [ "$RUN_LINT" = true ]; then
+        printf "    ruff check... "
+        if output=$(cd "$DEV_DIR" && uv run --extra dev ruff check . 2>&1); then
+            echo -e "${GREEN}OK${RESET}"
+        else
+            record_fail "testlib: ruff check"
+            show_failure_output "$output" head -20
+        fi
+
+        printf "    ruff format... "
+        if output=$(cd "$DEV_DIR" && uv run --extra dev ruff format --check . 2>&1); then
+            echo -e "${GREEN}OK${RESET}"
+        else
+            record_fail "testlib: ruff format"
+            show_failure_output "$output" head -20
+        fi
+
+        printf "    mypy... "
+        if output=$(cd "$DEV_DIR" && uv run --extra dev mypy 2>&1); then
+            echo -e "${GREEN}OK${RESET}"
+        else
+            record_fail "testlib: mypy"
+            show_failure_output "$output" tail -5
+        fi
+    fi
+
+    if output=$(cd "$DEV_DIR" && uv run --extra dev pytest -q 2>&1); then
+        record_pass "testlib: $(echo "$output" | grep -E "^[0-9]+ passed" | tail -1)"
+    else
+        record_fail "testlib: pytest"
+        show_failure_output "$output" tail -20
+    fi
+}
+
 # --- Main ---
 
 echo ""
@@ -254,6 +296,15 @@ else
 fi
 
 echo ""
+
+if [ "$NETFAULT" = true ] && [ "$UNIT_ONLY" = false ]; then
+    # The testlib's netfault_cluster fixture starts and removes its own cluster.
+    export DQLITE_NETFAULT=1
+    echo "    Netfault: on (a second cluster on a private Docker network)"
+    echo ""
+fi
+
+run_testlib_checks
 
 for pkg in "${PACKAGES[@]}"; do
     run_package_tests "$pkg"

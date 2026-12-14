@@ -215,6 +215,43 @@ class TestClusterControl:
         leader_after = await self.wait_for_leader_change(current.address)
         return _ConvergenceResult(target=target, leader_after=leader_after)
 
+    @contextlib.asynccontextmanager
+    async def original_leader_restored(self, *, timeout: float = 60.0) -> AsyncIterator[NodeInfo]:
+        """Yield the current leader and, on exit, make it the leader again.
+
+        For tests that move leadership on a cluster other tests share. If the body fails,
+        its exception is the one raised, even when leadership cannot be restored.
+        """
+        original = await self.current_leader_node()
+        try:
+            yield original
+        except BaseException:
+            with contextlib.suppress(Exception):
+                await self._restore_leader(original, timeout)
+            raise
+        await self._restore_leader(original, timeout)
+
+    async def _restore_leader(self, original: NodeInfo, timeout: float) -> None:
+        deadline = asyncio.get_running_loop().time() + timeout
+        last: object = None
+        confirmations = 0
+        while asyncio.get_running_loop().time() < deadline:
+            try:
+                if await self.find_leader() == original.address:
+                    confirmations += 1
+                    if confirmations == 2:
+                        return
+                else:
+                    confirmations = 0
+                    await self.transfer_leadership_to(original.node_id)
+            except Exception as exc:  # no leader yet, or the transfer was refused: retry
+                last = exc
+            await asyncio.sleep(self._convergence_poll_interval)
+        raise TimeoutError(
+            f"could not make {original.address} the leader again within {timeout}s; "
+            f"last error: {last!r}"
+        )
+
     # --- Spare-node primitive (docker-driven) ---
 
     async def start_spare_node(self) -> NodeInfo:

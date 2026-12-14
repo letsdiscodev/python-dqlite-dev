@@ -12,9 +12,22 @@ Public surface:
   using the admin methods in ``python-dqlite-client``.
 - :func:`cluster_control` — pytest fixture wrapping
   :class:`TestClusterControl` against the env-configured cluster.
+- :class:`FaultProxy` and the ``fault_proxy`` fixture — lose, cut or
+  replace one client's replies, in process.
+- :class:`NetfaultCluster` and the ``netfault_cluster`` fixture — a
+  second cluster whose nodes can be partitioned (opt-in).
 """
 
 from dqlitetestlib.cluster_control import TestClusterControl
-from dqlitetestlib.fixtures import cluster_control
+from dqlitetestlib.fixtures import cluster_control, fault_proxy, netfault_cluster
+from dqlitetestlib.netfault import NetfaultCluster
+from dqlitetestlib.proxy import FaultProxy
 
-__all__ = ["TestClusterControl", "cluster_control"]
+__all__ = [
+    "FaultProxy",
+    "NetfaultCluster",
+    "TestClusterControl",
+    "cluster_control",
+    "fault_proxy",
+    "netfault_cluster",
+]

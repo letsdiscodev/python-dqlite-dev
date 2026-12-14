@@ -94,6 +94,10 @@ no exports needed.
 
 - `Dockerfile` — multi-stage image build (canonical/dqlite + patch).
 - `docker-compose.yml` — 3-node cluster definition.
+- `docker-compose.netfault.yml` — second 3-node cluster on a private
+  network, for tests that partition nodes. Started and removed by the
+  testlib's `netfault_cluster` fixture; see `testlib/README.md`.
+- `netfault/Dockerfile` — the iptables helper image used by that cluster.
 - `patches/` — local patches applied to the upstream dqlite source.
 - `scripts/init-node.sh` — per-node entrypoint baked into the image.
 - `scripts/healthcheck.sh` — container healthcheck baked into the image.

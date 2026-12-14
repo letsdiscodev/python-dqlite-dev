@@ -1,0 +1,47 @@
+# Tooling for the testlib only: this repo is not a package and is never published.
+[project]
+name = "python-dqlite-dev"
+version = "0"
+requires-python = ">=3.13"
+dependencies = ["dqlite-client", "dqlite-wire", "pytest>=8.0", "pytest-asyncio>=0.23"]
+
+[project.optional-dependencies]
+dev = ["mypy>=1.0", "ruff>=0.4"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+dqlite-wire = { path = "../python-dqlite-wire", editable = true }
+dqlite-client = { path = "../python-dqlite-client", editable = true }
+
+[tool.pytest.ini_options]
+testpaths = ["testlib/tests"]
+pythonpath = ["testlib"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["error::DeprecationWarning", "error::PendingDeprecationWarning"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+explicit_package_bases = true
+mypy_path = "testlib"
+files = ["testlib"]
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+src = ["testlib"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["dqlitetestlib", "dqliteclient", "dqlitewire"]
+
+[tool.ruff.format]
+exclude = ["*.md"]
+quote-style = "double"
+indent-style = "space"
+docstring-code-format = true
