@@ -8,6 +8,10 @@ name: Integration
 #
 # Nightly and on changes to this repo, the four packages are tested at main.
 # A manual run can pick another branch, tag or SHA for each package.
+#
+# Everything runs once per supported SQLAlchemy series, because the dialect's
+# integration tests and SQLAlchemy's compliance suite need the cluster and so
+# run nowhere else.
 
 on:
   schedule:
@@ -43,9 +47,17 @@ concurrency:
 
 jobs:
   integration:
-    name: Integration
+    name: Integration, SQLAlchemy ${{ matrix.sqlalchemy }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # 2.0.44 is the minimum sqlalchemy-dqlite declares.
+        sqlalchemy: ["2.0.44", "2.0", "2.1"]
+    env:
+      # Keep ``uv run`` from re-resolving over the pinned SQLAlchemy series.
+      UV_NO_SYNC: "1"
     steps:
     # inputs.* is empty on every trigger but workflow_dispatch, hence
     # the `|| 'main'` fallbacks.
@@ -94,6 +106,10 @@ jobs:
         for pkg in python-dqlite-wire python-dqlite-client python-dqlite-dbapi sqlalchemy-dqlite python-dqlite-dev; do
           (cd "$pkg" && uv sync --extra dev)
         done
+        cd sqlalchemy-dqlite
+        uv pip install "sqlalchemy[asyncio]==${{ matrix.sqlalchemy }}.*"
+        echo "SQLAlchemy $(uv run python -c 'import sqlalchemy; print(sqlalchemy.__version__)')" \
+          | tee -a "$GITHUB_STEP_SUMMARY"
     # --strict: a missing package checkout fails the run instead of being
     # skipped. --netfault: also the tests that partition the second cluster
     # (cluster/docker-compose.netfault.yml). CI=true (set by the runner) makes
