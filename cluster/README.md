@@ -8,8 +8,11 @@ sibling Python packages (`python-dqlite-wire`, `python-dqlite-client`,
 
 ```bash
 docker compose up -d
-./scripts/wait-for-cluster.sh
+(cd .. && PYTHONPATH=testlib uv run python -m dqlitetestlib.ready localhost:9001 localhost:9002 localhost:9003)
 ```
+
+The second command returns once the cluster has a leader and all three
+nodes are voters. `scripts/run-tests.sh` does both steps itself.
 
 Stop and reset:
 
@@ -73,8 +76,8 @@ docker compose ps
 
 Healthy means "TCP port is listening". For "node has joined the
 cluster and is serving Raft writes", connect a client and call
-`ClusterClient.find_leader()` (or use the project's
-`scripts/wait-for-cluster.sh` for a basic readiness loop).
+`ClusterClient.find_leader()`, or run `python -m dqlitetestlib.ready`
+as in the quick start, which also waits for every node to be a voter.
 
 ## Environment variables
 
@@ -101,7 +104,50 @@ no exports needed.
 - `patches/` — local patches applied to the upstream dqlite source.
 - `scripts/init-node.sh` — per-node entrypoint baked into the image.
 - `scripts/healthcheck.sh` — container healthcheck baked into the image.
-- `scripts/wait-for-cluster.sh` — host-side readiness loop for CI scripts.
+
+## Updating the pinned versions
+
+The image is built from three upstream projects, each pinned in
+`Dockerfile` so that a rebuild gives the same server:
+
+| What | Pinned by | Upstream |
+|------|-----------|----------|
+| dqlite | `DQLITE_VERSION` (a release tag) | https://github.com/canonical/dqlite |
+| raft | `RAFT_REF` (a commit) | https://github.com/canonical/raft (archived, no longer changes) |
+| go-dqlite, for the `dqlite-demo` server | `GO_DQLITE_REF` (a commit) | https://github.com/canonical/go-dqlite |
+
+Nothing updates these by itself. Look at them when a new dqlite
+release comes out, when the Python packages need a server feature or
+fix, and otherwise a few times a year. To update:
+
+1. Pick the new versions. For dqlite, a release tag. For go-dqlite, a
+   commit that builds with the Go version of the builder stage:
+
+   ```bash
+   git ls-remote https://github.com/canonical/go-dqlite.git HEAD
+   ```
+
+   A newer go-dqlite may need a newer `golang:` base image, and a newer
+   dqlite may need the `raft` build removed or changed.
+2. Edit the `ARG` lines in `Dockerfile`. If dqlite changed, check that
+   the patches in `patches/` still apply, and drop those that were
+   merged upstream.
+3. Give the image a new tag: change `image:` in `docker-compose.yml`
+   and `docker-compose.netfault.yml` (every occurrence).
+4. Build it and run everything against it:
+
+   ```bash
+   docker compose build
+   docker compose down -v
+   ../scripts/run-tests.sh --strict --netfault
+   ```
+
+5. Push the image, so that CI and other machines pull it and do not
+   have to build it:
+
+   ```bash
+   docker push letsdiscodev/dqlite:<new tag>
+   ```
 
 ## Architecture notes
 

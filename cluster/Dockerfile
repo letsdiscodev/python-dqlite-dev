@@ -21,10 +21,14 @@ RUN apt-get update && apt-get install -y \
     tcl \
     && rm -rf /var/lib/apt/lists/*
 
-# Raft is dqlite's replication engine — clone + build at the
-# canonical default branch. dqlite's configure script links against it.
+# Raft is dqlite's replication engine; dqlite's configure script links
+# against it. Pinned to a commit so a rebuild gives the same server; see
+# "Updating the pinned versions" in cluster/README.md.
+ARG RAFT_REF=c17fecbd4841f302b648fee26139ed29efbb2717
+
 RUN git clone https://github.com/canonical/raft.git /raft && \
     cd /raft && \
+    git checkout "${RAFT_REF}" && \
     autoreconf -i && \
     ./configure && \
     make && \
@@ -49,8 +53,12 @@ RUN ldconfig
 
 # go-dqlite ships a small demo server that wraps libdqlite. We use
 # it as the per-node entry point — init-node.sh below invokes it
-# with the right --db / --api / --join args.
-RUN git clone https://github.com/canonical/go-dqlite.git /go-dqlite
+# with the right --db / --api / --join args. Pinned like raft above.
+ARG GO_DQLITE_REF=4823fed7bbccbd9899ea8852ad412f0046427ebb
+
+RUN git clone https://github.com/canonical/go-dqlite.git /go-dqlite && \
+    cd /go-dqlite && \
+    git checkout "${GO_DQLITE_REF}"
 WORKDIR /go-dqlite
 RUN CGO_LDFLAGS_ALLOW="-Wl,-z,now" go build -tags libsqlite3 -o /dqlite-demo ./cmd/dqlite-demo
 

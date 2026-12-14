@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Final
 
 from dqlitetestlib.cluster_control import TestClusterControl, _run_docker
-from dqlitewire import NodeRole
 
 __all__ = ["NetfaultCluster"]
 
@@ -36,24 +35,8 @@ class NetfaultCluster:
         _compose("up", "-d", "--wait")
         for n in range(1, len(self._hosts) + 1):
             _iptables(n, "-F", "INPUT")
-        asyncio.run(self._wait_for_voters())
-
-    async def _wait_for_voters(self, timeout: float = 60.0) -> None:
-        """Until every node has joined as a voter: before that the first node is a quorum
-        on its own and a partition changes nothing."""
-        deadline = asyncio.get_running_loop().time() + timeout
-        seen: object = None
-        while asyncio.get_running_loop().time() < deadline:
-            try:
-                seen = await self.control.cluster_info()
-                if sorted(node.address for node in seen if node.role == NodeRole.VOTER) == (
-                    sorted(self.addresses)
-                ):
-                    return
-            except Exception as exc:  # no leader yet
-                seen = exc
-            await asyncio.sleep(0.5)
-        raise RuntimeError(f"netfault cluster did not form within {timeout}s; last: {seen!r}")
+        # Before every node is a voter, a partition changes nothing.
+        asyncio.run(self.control.wait_for_voters(len(self.addresses)))
 
     def down(self) -> None:
         _compose("down", "-v")

@@ -9,9 +9,10 @@ name: Integration
 # Nightly and on changes to this repo, the four packages are tested at main.
 # A manual run can pick another branch, tag or SHA for each package.
 #
-# Everything runs once per supported SQLAlchemy series, because the dialect's
-# integration tests and SQLAlchemy's compliance suite need the cluster and so
-# run nowhere else.
+# Everything runs on the newest supported SQLAlchemy series. The older series
+# get a leg each that runs sqlalchemy-dqlite only: its integration tests and
+# SQLAlchemy's compliance suite need the cluster and so run nowhere else, and
+# the other packages do not depend on SQLAlchemy.
 
 on:
   schedule:
@@ -53,8 +54,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 2.0.44 is the minimum sqlalchemy-dqlite declares.
-        sqlalchemy: ["2.0.44", "2.0", "2.1"]
+        include:
+        - sqlalchemy: "2.1"
+          args: --netfault
+        - sqlalchemy: "2.0"
+          args: --only=sqlalchemy-dqlite
+        # The minimum sqlalchemy-dqlite declares.
+        - sqlalchemy: "2.0.44"
+          args: --only=sqlalchemy-dqlite
     env:
       # Keep ``uv run`` from re-resolving over the pinned SQLAlchemy series.
       UV_NO_SYNC: "1"
@@ -111,11 +118,11 @@ jobs:
         echo "SQLAlchemy $(uv run python -c 'import sqlalchemy; print(sqlalchemy.__version__)')" \
           | tee -a "$GITHUB_STEP_SUMMARY"
     # --strict: a missing package checkout fails the run instead of being
-    # skipped. --netfault: also the tests that partition the second cluster
-    # (cluster/docker-compose.netfault.yml). CI=true (set by the runner) makes
-    # failing steps print their complete output.
+    # skipped. --netfault (in matrix.args): also the tests that partition the
+    # second cluster (cluster/docker-compose.netfault.yml). CI=true (set by the
+    # runner) makes failing steps print their complete output.
     - name: Lint, type-check, unit + integration tests
-      run: ./python-dqlite-dev/scripts/run-tests.sh --strict --netfault
+      run: ./python-dqlite-dev/scripts/run-tests.sh --strict ${{ matrix.args }}
     - name: Cluster logs on failure
       if: failure()
       run: |

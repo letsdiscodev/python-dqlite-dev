@@ -122,10 +122,11 @@ packages side by side on a GitHub-hosted runner and runs
 `scripts/run-tests.sh --strict --netfault`: lint, type-check, unit and
 integration tests against the 3-node cluster, the tests that partition
 a second cluster, and the SQLAlchemy compliance suite. The packages' own CI runs unit tests only, so this
-is the only place the integration suites run automatically. It runs
-once for each SQLAlchemy series `sqlalchemy-dqlite` supports (its
-minimum 2.0.44, the latest 2.0 and the latest 2.1). The run summary
-lists the five commits that were tested.
+is the only place the integration suites run automatically. That
+full run uses the latest SQLAlchemy 2.1. Two more legs run
+`sqlalchemy-dqlite` alone on the other series it supports (its minimum
+2.0.44 and the latest 2.0). The run summary lists the five commits
+that were tested.
 
 It runs:
 

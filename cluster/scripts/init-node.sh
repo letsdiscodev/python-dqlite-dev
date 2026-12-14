@@ -6,11 +6,11 @@
 # docker-compose.yml:
 #
 #   NODE_ID       Numeric Raft node id (1, 2, 3 in the default cluster).
-#   PORT          Container-listening Raft / database port (19001-19003 on
+#   PORT          Container-listening Raft / database port (9001-9003 on
 #                 host network).
-#   API_PORT      Container-listening HTTP API port (18001-18003).
+#   API_PORT      Container-listening HTTP API port (8001-8003).
 #   BIND_ADDRESS  Address dqlite-demo binds to AND advertises to peers
-#                 (e.g. ``127.0.0.1:19001``). Required.
+#                 (e.g. ``127.0.0.1:9001``). Required.
 #   BOOTSTRAP     "true" only on the seed node; absent on followers.
 #   JOIN          Bind-address of any existing node, used by followers
 #                 to join the cluster. Ignored when BOOTSTRAP=true.

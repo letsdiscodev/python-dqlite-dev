@@ -27,6 +27,8 @@
 #                                        # (CI uses this so a bad checkout cannot pass).
 #   ./scripts/run-tests.sh --netfault   # also run the tests that partition a second cluster
 #                                        # (started and removed by the tests themselves).
+#   ./scripts/run-tests.sh --only=sqlalchemy-dqlite
+#                                        # one package only (and not the testlib's own checks).
 #
 # When the CI environment variable is set, a failing step prints its
 # complete output instead of a short excerpt.
@@ -75,6 +77,7 @@ START_CLUSTER=true
 RUN_OPTIMIZE=false
 STRICT=false
 NETFAULT=false
+ONLY=""
 
 for arg in "$@"; do
     case "$arg" in
@@ -84,8 +87,9 @@ for arg in "$@"; do
         --optimize)   RUN_OPTIMIZE=true ;;
         --strict)     STRICT=true ;;
         --netfault)   NETFAULT=true ;;
+        --only=*)     ONLY="${arg#--only=}" ;;
         --help|-h)
-            sed -n '16,32s/^# \?//p' "$0"
+            sed -n '16,34s/^# \?//p' "$0"
             exit 0
             ;;
         *)
@@ -94,6 +98,14 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+if [ -n "$ONLY" ]; then
+    if [[ ! " ${PACKAGES[*]} " == *" $ONLY "* ]]; then
+        echo "Unknown package for --only: $ONLY (one of: ${PACKAGES[*]})" >&2
+        exit 1
+    fi
+    PACKAGES=("$ONLY")
+fi
 
 passed=0
 failed=0
@@ -151,6 +163,21 @@ start_cluster() {
             exit 1
         fi
     done
+}
+
+# An open port is not a formed cluster: wait for a leader and for every node to be a voter.
+wait_for_voters() {
+    printf "    Waiting for a leader and %s voters... " "${#CLUSTER_HOST_PORTS[@]}"
+    local output
+    if output=$(cd "$DEV_DIR" && PYTHONPATH=testlib uv run --extra dev python -m dqlitetestlib.ready \
+        "${CLUSTER_HOST_PORTS[@]/#/localhost:}" 2>&1); then
+        echo -e "${GREEN}OK${RESET}"
+    else
+        echo -e "${RED}FAILED${RESET}"
+        printf '%s\n' "$output" >&2
+        echo "Check: docker compose -f $COMPOSE_FILE logs" >&2
+        exit 1
+    fi
 }
 
 # --- Per-package runner ---
@@ -293,6 +320,7 @@ else
         fi
         echo "    Cluster: already running (--no-cluster)"
     fi
+    wait_for_voters
 fi
 
 echo ""
@@ -304,7 +332,9 @@ if [ "$NETFAULT" = true ] && [ "$UNIT_ONLY" = false ]; then
     echo ""
 fi
 
-run_testlib_checks
+if [ -z "$ONLY" ]; then
+    run_testlib_checks
+fi
 
 for pkg in "${PACKAGES[@]}"; do
     run_package_tests "$pkg"

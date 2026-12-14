@@ -198,6 +198,21 @@ class TestClusterControl:
             f"{self._convergence_timeout}s; last seen: {last_seen!r}"
         )
 
+    async def wait_for_voters(self, count: int, *, timeout: float = 60.0) -> None:
+        """Until a leader reports at least ``count`` voters. An open port is not enough: a
+        freshly started first node is a quorum on its own until the others have joined."""
+        deadline = asyncio.get_running_loop().time() + timeout
+        seen: object = None
+        while asyncio.get_running_loop().time() < deadline:
+            try:
+                seen = await self.cluster_info()
+                if sum(node.role == NodeRole.VOTER for node in seen) >= count:
+                    return
+            except Exception as exc:  # no leader yet
+                seen = exc
+            await asyncio.sleep(0.5)
+        raise RuntimeError(f"no {count} voters within {timeout}s; last: {seen!r}")
+
     async def force_leader_flip(self) -> _ConvergenceResult:
         """Pick a non-current voter, transfer leadership to it, and
         block until the new leader is observable.
@@ -227,11 +242,12 @@ class TestClusterControl:
             yield original
         except BaseException:
             with contextlib.suppress(Exception):
-                await self._restore_leader(original, timeout)
+                await self.restore_leader(original, timeout=timeout)
             raise
-        await self._restore_leader(original, timeout)
+        await self.restore_leader(original, timeout=timeout)
 
-    async def _restore_leader(self, original: NodeInfo, timeout: float) -> None:
+    async def restore_leader(self, original: NodeInfo, *, timeout: float = 60.0) -> None:
+        """Make ``original`` the leader again and wait until the cluster agrees."""
         deadline = asyncio.get_running_loop().time() + timeout
         last: object = None
         confirmations = 0
