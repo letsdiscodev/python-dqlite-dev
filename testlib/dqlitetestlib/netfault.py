@@ -1,45 +1,41 @@
-"""The netfault cluster: three nodes on a private Docker network that tests may partition.
+"""Partitioning the test cluster's nodes.
 
-See ``cluster/docker-compose.netfault.yml``. Packet-filter rules are installed in the
-nodes' own network namespaces, through the ``fw`` container next to each node; nothing is
-changed on the host, and the rules go away with the containers.
+The nodes share the network namespace of the ``dqlite-net`` container (see
+``cluster/docker-compose.yml``), which carries iptables. Rules are installed there; nothing
+is changed on the host, and the rules go away with the container.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
-import os
-from collections.abc import AsyncIterator
-from pathlib import Path
+from collections.abc import AsyncIterator, Sequence
 from typing import Final
 
 from dqlitetestlib.cluster_control import TestClusterControl, _run_docker
 
 __all__ = ["NetfaultCluster"]
 
-_COMPOSE_FILE: Final = (
-    Path(__file__).resolve().parent.parent.parent / "cluster" / "docker-compose.netfault.yml"
-)
-_PORT: Final = 9001
+_NET_CONTAINER: Final = "dqlite-net"
+_DEFAULT_ADDRESSES: Final = ("127.0.0.1:9001", "127.0.0.1:9002", "127.0.0.1:9003")
 
 
 class NetfaultCluster:
-    def __init__(self) -> None:
-        subnet = os.environ.get("DQLITE_NETFAULT_SUBNET", "172.31.93")
-        self._hosts: Final = [f"{subnet}.1{n}" for n in (1, 2, 3)]
-        self.addresses: Final = [f"{host}:{_PORT}" for host in self._hosts]
+    """The test cluster, with the means to partition it. ``addresses`` are the nodes'
+    advertised addresses, as ``find_leader`` reports them."""
+
+    def __init__(self, addresses: Sequence[str] = _DEFAULT_ADDRESSES) -> None:
+        self.addresses: Final = list(addresses)
         self.control: Final = TestClusterControl(self.addresses)
 
     def up(self) -> None:
-        _compose("up", "-d", "--wait")
-        for n in range(1, len(self._hosts) + 1):
-            _iptables(n, "-F", "INPUT")
-        # Before every node is a voter, a partition changes nothing.
+        """Clear rules a killed run may have left and wait for a formed cluster: before
+        every node is a voter, a partition changes nothing."""
+        _iptables("-F", "INPUT")
         asyncio.run(self.control.wait_for_voters(len(self.addresses)))
 
     def down(self) -> None:
-        _compose("down", "-v")
+        _iptables("-F", "INPUT")
 
     @contextlib.asynccontextmanager
     async def isolate_from_followers(self, leader_address: str) -> AsyncIterator[None]:
@@ -49,21 +45,23 @@ class NetfaultCluster:
         acknowledgements do not come back: the leader steps down and fails the write with
         "leadership lost", then a follower that holds the entry is elected and commits it.
         The client is not a node, so its own connection to the leader keeps working.
+
+        On exit the partition is lifted and the node leads again, as other tests expect.
         """
-        leader = self.addresses.index(leader_address) + 1
-        followers = [host for n, host in enumerate(self._hosts, 1) if n != leader]
+        if leader_address not in self.addresses:
+            raise ValueError(f"{leader_address!r} is not one of {self.addresses!r}")
+        original = await self.control.current_leader_node()
+        port = leader_address.rpartition(":")[2]
+        # Node-to-node traffic is loopback from 127.0.0.1; the tests' connections are
+        # forwarded from 127.0.0.2 (cluster/net/forward.sh) and so pass.
+        rule = ("INPUT", "-i", "lo", "-p", "tcp", "-s", "127.0.0.1", "--dport", port, "-j", "DROP")
         try:
-            for host in followers:
-                rule = ("INPUT", "-p", "tcp", "-s", host, "--dport", str(_PORT), "-j", "DROP")
-                await asyncio.to_thread(_iptables, leader, "-A", *rule)
+            await asyncio.to_thread(_iptables, "-A", *rule)
             yield
         finally:
-            await asyncio.to_thread(_iptables, leader, "-F", "INPUT")
+            await asyncio.to_thread(_iptables, "-F", "INPUT")
+            await self.control.restore_leader(original)
 
 
-def _compose(*args: str) -> None:
-    _run_docker("compose", "-f", str(_COMPOSE_FILE), *args)
-
-
-def _iptables(node: int, *args: str) -> None:
-    _run_docker("exec", f"dqlite-netfault-fw{node}", "iptables", *args)
+def _iptables(*args: str) -> None:
+    _run_docker("exec", _NET_CONTAINER, "iptables", *args)

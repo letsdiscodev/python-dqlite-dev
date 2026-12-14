@@ -25,8 +25,8 @@
 #                                        # the -O run roughly doubles the wall-clock budget.
 #   ./scripts/run-tests.sh --strict     # a missing sibling package is a failure, not a SKIP
 #                                        # (CI uses this so a bad checkout cannot pass).
-#   ./scripts/run-tests.sh --netfault   # also run the tests that partition a second cluster
-#                                        # (started and removed by the tests themselves).
+#   ./scripts/run-tests.sh --netfault   # also run the tests that partition the cluster
+#                                        # (each takes the leader down for some seconds).
 #   ./scripts/run-tests.sh --only=sqlalchemy-dqlite
 #                                        # one package only (and not the testlib's own checks).
 #
@@ -326,9 +326,8 @@ fi
 echo ""
 
 if [ "$NETFAULT" = true ] && [ "$UNIT_ONLY" = false ]; then
-    # The testlib's netfault_cluster fixture starts and removes its own cluster.
     export DQLITE_NETFAULT=1
-    echo "    Netfault: on (a second cluster on a private Docker network)"
+    echo "    Netfault: on (tests that partition the cluster)"
     echo ""
 fi
 

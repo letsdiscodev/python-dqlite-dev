@@ -11,8 +11,8 @@ Shared test utilities for the four sibling packages
   env-configured cluster.
 - `FaultProxy` and the `fault_proxy` fixture — make one client's
   replies go wrong, in process (see "Faults" below).
-- `NetfaultCluster` and the `netfault_cluster` fixture — a second
-  cluster whose nodes can be partitioned (opt-in, see "Faults" below).
+- `NetfaultCluster` and the `netfault_cluster` fixture — partition
+  the cluster's nodes (opt-in, see "Faults" below).
 
 Not pip-installable — `python-dqlite-dev` is a development-only repo.
 Consumer packages reach the testlib by adding it to `sys.path` from
@@ -85,23 +85,20 @@ the default suite and cannot disturb other tests.
 
 ### Partitions: `NetfaultCluster`
 
-`netfault_cluster` starts a second 3-node cluster
-(`cluster/docker-compose.netfault.yml`) on a private Docker network
-and removes it at the end of the session. Its one fault is
+`netfault_cluster` is the test cluster with one fault,
 `isolate_from_followers(leader_address)`: the leader stops hearing
 the other nodes while they still hear it, so a write is replicated,
 the leader steps down and fails it with "leadership lost", and a
-follower commits it.
+follower commits it. On exit the partition is lifted and the original
+node is made leader again.
 
-The rules are iptables rules inside the nodes' own network
-namespaces, set through a helper container next to each node. Nothing
-is changed on the host, and the rules disappear with the containers.
+The rules are iptables rules inside the network namespace the nodes
+share, set through the cluster's `net` container. Nothing is changed
+on the host, and the rules disappear with the container.
 
 Tests that request the fixture are skipped unless `DQLITE_NETFAULT=1`
-(`run-tests.sh --netfault`); CI sets it. They need a Linux host,
-because they reach the nodes at their bridge addresses, and each takes
-10 to 25 seconds. If the default subnet `172.31.93.0/24` is taken, set
-`DQLITE_NETFAULT_SUBNET` to another prefix such as `10.99.7`.
+(`run-tests.sh --netfault`); CI sets it. Each takes the leader down
+for 5 to 15 seconds.
 
 ## Layout
 

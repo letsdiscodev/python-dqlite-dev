@@ -51,9 +51,10 @@ def fault_proxy() -> Iterator[FaultProxy]:
 
 @pytest.fixture(scope="session")
 def netfault_cluster() -> Iterator[NetfaultCluster]:
-    """The partitionable cluster, started for the session and removed after it.
+    """The test cluster with the means to partition it.
 
-    Opt-in: tests that use it are skipped unless ``DQLITE_NETFAULT=1``.
+    Opt-in, because these tests take the leader down for several seconds each: tests
+    that use it are skipped unless ``DQLITE_NETFAULT=1``.
     """
     if os.environ.get("DQLITE_NETFAULT") != "1":
         pytest.skip("netfault tests are opt-in: set DQLITE_NETFAULT=1 (run-tests.sh --netfault)")

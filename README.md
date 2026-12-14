@@ -83,8 +83,8 @@ cd python-dqlite-dev
 That will:
 
 1. Start the 3-node cluster from `cluster/docker-compose.yml`
-   (host networking on the canonical 9001-9003 dqlite ports).
-2. Wait for each node to listen.
+   (the canonical 9001-9003 dqlite ports, published on localhost).
+2. Wait for a leader and three voters.
 3. Run ruff + mypy + pytest against every sibling package found in
    the parent directory.
 4. Run the SQLAlchemy dialect compliance suite under
@@ -121,7 +121,7 @@ image's provenance (canonical/dqlite v1.18.5 + a local patch for
 packages side by side on a GitHub-hosted runner and runs
 `scripts/run-tests.sh --strict --netfault`: lint, type-check, unit and
 integration tests against the 3-node cluster, the tests that partition
-a second cluster, and the SQLAlchemy compliance suite. The packages' own CI runs unit tests only, so this
+it, and the SQLAlchemy compliance suite. The packages' own CI runs unit tests only, so this
 is the only place the integration suites run automatically. That
 full run uses the latest SQLAlchemy 2.1. Two more legs run
 `sqlalchemy-dqlite` alone on the other series it supports (its minimum

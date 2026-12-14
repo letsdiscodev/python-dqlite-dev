@@ -28,11 +28,17 @@ docker compose down -v   # -v wipes the per-node data volumes
 | node2   | 127.0.0.1:9002            | Voter     |
 | node3   | 127.0.0.1:9003            | Voter     |
 
-The cluster runs in `network_mode: host` so the address each node
-advertises (`127.0.0.1:9001` etc.) is reachable from peer
-containers and from a host-side test runner alike. No
-container-to-host port mapping is involved — `localhost:9001`
-inside any container is the same loopback the host sees.
+The three nodes share one network namespace, the one of the `net`
+container, and each listens on its own loopback port there. `net`
+publishes those ports on the host's loopback, so a test runner on the
+host reaches every node at the address the node advertises
+(`127.0.0.1:9001` etc.). No host networking is involved, so this works
+wherever Docker can publish a port, Docker Desktop on macOS and
+Windows included.
+
+`net` also forwards the published ports to the nodes (`socat`) and
+carries `iptables`, with which tests partition the nodes inside that
+namespace; see "Partitions" in `testlib/README.md`.
 
 Ports 9001-9003 are dqlite's canonical defaults and match the
 sibling packages' integration-test defaults (`DQLITE_TEST_CLUSTER`
@@ -97,10 +103,8 @@ no exports needed.
 
 - `Dockerfile` — multi-stage image build (canonical/dqlite + patch).
 - `docker-compose.yml` — 3-node cluster definition.
-- `docker-compose.netfault.yml` — second 3-node cluster on a private
-  network, for tests that partition nodes. Started and removed by the
-  testlib's `netfault_cluster` fixture; see `testlib/README.md`.
-- `netfault/Dockerfile` — the iptables helper image used by that cluster.
+- `net/` — image of the `net` container: the port forwarder and
+  `iptables`.
 - `patches/` — local patches applied to the upstream dqlite source.
 - `scripts/init-node.sh` — per-node entrypoint baked into the image.
 - `scripts/healthcheck.sh` — container healthcheck baked into the image.
@@ -133,7 +137,7 @@ fix, and otherwise a few times a year. To update:
    the patches in `patches/` still apply, and drop those that were
    merged upstream.
 3. Give the image a new tag: change `image:` in `docker-compose.yml`
-   and `docker-compose.netfault.yml` (every occurrence).
+   (every occurrence).
 4. Build it and run everything against it:
 
    ```bash
@@ -151,16 +155,21 @@ fix, and otherwise a few times a year. To update:
 
 ## Architecture notes
 
-- **Host networking, loopback advertisement**: nodes advertise
-  `127.0.0.1:9001` etc. — reachable from peer containers
-  (`localhost` is the same loopback inside any host-network
-  container) and from a host-side test runner. The previous
-  bridge-mode setup advertised `0.0.0.0:9001`, which clients
-  correctly reject as the unspecified IP literal — that is what
-  blocked the leader-flip test family from running.
-- **Distinct ports per node**: required because all three
-  containers share the host's loopback. node1=9001, node2=9002,
-  node3=9003 — same port range as the canonical dqlite defaults.
+- **One network namespace, loopback advertisement**: dqlite
+  advertises the address it binds to, and that address has to work
+  both between the nodes and from the host. Sharing one namespace and
+  publishing its ports on the host's loopback makes `127.0.0.1:9001`
+  etc. true on both sides. An earlier bridge-mode setup advertised
+  `0.0.0.0:9001`, which clients correctly reject as the unspecified
+  IP literal.
+- **Distinct ports per node**: required because the nodes share one
+  loopback. node1=9001, node2=9002, node3=9003, the canonical dqlite
+  range; 9004 is the spare node's.
+- **Forwarded client connections**: a published port arrives on the
+  `net` container's own interface, while the nodes listen on its
+  loopback only, so `net/forward.sh` forwards each port. It connects
+  from `127.0.0.2`, which lets a partition rule tell the tests'
+  connections from the nodes' own (`127.0.0.1`).
 - **Auto-generated Raft node ids**: the `dqlite-demo` binary
   generates node ids on first boot; they are NOT the `NODE_ID`
   env var (which the in-repo `init-node.sh` only uses for the data

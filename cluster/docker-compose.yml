@@ -13,27 +13,45 @@
 # Networking model
 # ----------------
 #
-# Every container runs in ``network_mode: host`` so the address each
-# node advertises to the rest of the cluster (``127.0.0.1:900N``) is
-# reachable BOTH from sibling nodes and from a test runner sitting on
-# the host. Without host networking, dqlite-demo binds to the
-# container's interface and advertises something a host-side client
-# cannot reach (the bridge-network interface, or the unspecified
-# ``0.0.0.0`` literal that the client correctly rejects). On host
-# networking, ``localhost`` inside any container is the same loopback
-# the host sees, so ``127.0.0.1:9001`` works from every direction —
-# host-side clients reach the leader, followers reach the leader,
-# leader reaches followers. The three nodes use ports 9001-9003,
-# which is the canonical dqlite port range; the four sibling
-# packages' integration tests default to ``localhost:9001`` for the
-# bootstrap address with no env-var overrides needed.
+# The nodes share ONE network namespace, the one of the ``net``
+# container, and each listens on its own loopback port there
+# (``127.0.0.1:9001`` to ``9003``). dqlite advertises the address it
+# binds to, so the nodes find each other on those addresses. ``net``
+# publishes the same ports on the host's loopback, so a test runner on
+# the host reaches the nodes at the very addresses they advertise:
+# what the leader says about itself is true on both sides.
+#
+# This needs no host networking, so it works wherever Docker can
+# publish a port (Linux, Docker Desktop on macOS and Windows).
+#
+# A published port arrives on ``net``'s own interface, not on its
+# loopback, so ``net`` forwards it (net/forward.sh). ``net`` also
+# carries iptables: tests partition the nodes with rules in this
+# namespace (testlib ``NetfaultCluster``). Nothing is changed on the
+# host, and the rules go away with the container.
+#
+# The three nodes use ports 9001-9003, the canonical dqlite range; the
+# four sibling packages' integration tests default to
+# ``localhost:9001`` with no env-var overrides needed.
 
 services:
+  net:
+    image: dqlite-test-net
+    build: ./net
+    container_name: dqlite-net
+    cap_add: [NET_ADMIN]
+    stop_grace_period: 0s
+    environment:
+      - NODE_PORTS=9001 9002 9003 9004
+    ports:
+      - "127.0.0.1:9001-9004:9001-9004"
+      - "127.0.0.1:8001-8004:8001-8004"
+
   node1:
     image: letsdiscodev/dqlite:0.1.0-patched-null
     build: .
     container_name: dqlite-node1
-    network_mode: host
+    network_mode: service:net
     environment:
       - NODE_ID=1
       - PORT=9001
@@ -61,7 +79,7 @@ services:
     image: letsdiscodev/dqlite:0.1.0-patched-null
     build: .
     container_name: dqlite-node2
-    network_mode: host
+    network_mode: service:net
     environment:
       - NODE_ID=2
       - PORT=9002
@@ -79,7 +97,7 @@ services:
     image: letsdiscodev/dqlite:0.1.0-patched-null
     build: .
     container_name: dqlite-node3
-    network_mode: host
+    network_mode: service:net
     environment:
       - NODE_ID=3
       - PORT=9003
@@ -113,7 +131,7 @@ services:
     image: letsdiscodev/dqlite:0.1.0-patched-null
     build: .
     container_name: dqlite-node4
-    network_mode: host
+    network_mode: service:net
     profiles:
       - spare
     environment:
