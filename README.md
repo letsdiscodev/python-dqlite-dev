@@ -128,20 +128,60 @@ full run uses the latest SQLAlchemy 2.1. Two more legs run
 2.0.44 and the latest 2.0). The run summary lists the five commits
 that were tested.
 
+Every run has a branch name, and each of the five repos is tested at
+its branch of that name when it has one, and at `main` otherwise. A
+change that spans several repos is therefore tested together when its
+branches share a name.
+
 It runs:
 
-- every night (05:23 UTC), with the four packages at `main`;
-- on pull requests to this repo and on pushes to its `main`, with the
-  four packages at `main`;
-- by hand, with a branch, tag or SHA of your choice for each package:
+- every night (05:23 UTC), on `main`;
+- on pull requests to this repo and on pushes to its `main`;
+- on every push to a branch of one of the four package repos (see
+  below);
+- by hand, with a branch name, or with a branch, tag or SHA of your
+  choice for each package:
 
   ```bash
   gh workflow run integration.yml -R letsdiscodev/python-dqlite-dev \
-      -f dbapi-ref=my-branch -f client-ref=my-branch
+      -f branch=my-branch
+  gh workflow run integration.yml -R letsdiscodev/python-dqlite-dev \
+      -f dbapi-ref=v0.8.0 -f client-ref=my-branch
   ```
 
-  (or *Actions → Integration → Run workflow*). Inputs left out default
-  to `main`. Add `--ref <branch>` to use a branch of this repo.
+  (or *Actions → Integration → Run workflow*). Add `--ref <branch>` to
+  use the workflow file of a branch of this repo.
+
+### Runs started by the package repos
+
+Each package repo has a workflow (`.github/workflows/integration.yml`)
+that starts a run here on every push, with the pushed branch as the
+`branch` input. The result shows in this repo's Actions tab, not on
+the package's commit. Runs for the same branch replace each other, so
+pushing one branch to several repos ends as one complete run.
+
+Starting a run in another repo needs a token. The package workflows
+read it from the secret `DEV_REPO_ACTIONS_TOKEN`:
+
+1. Create a fine-grained personal access token
+   (*Settings → Developer settings → Personal access tokens →
+   Fine-grained tokens*) with resource owner `letsdiscodev`, access to
+   `python-dqlite-dev` only, and the repository permission
+   *Actions: Read and write*.
+2. Store it as the Actions secret `DEV_REPO_ACTIONS_TOKEN` in each of
+   the four package repos:
+
+   ```bash
+   for repo in python-dqlite-wire python-dqlite-client python-dqlite-dbapi sqlalchemy-dqlite; do
+     gh secret set DEV_REPO_ACTIONS_TOKEN -R letsdiscodev/$repo
+   done
+   ```
+
+Without the secret the package workflow passes with a warning and
+starts nothing. With an expired token it fails; create a new token and
+store it again. Pull requests from forks do not start a run, because
+they never trigger a `push` in the package repo; start one by hand
+with the per-package inputs if needed.
 
 When the nightly run fails, the workflow opens an issue titled
 "Nightly integration run failed" in this repo, or comments on that

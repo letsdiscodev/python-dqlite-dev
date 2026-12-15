@@ -6,8 +6,12 @@ name: Integration
 # repos are checked out side by side, so [tool.uv.sources] links them and
 # scripts/run-tests.sh runs exactly as it does locally.
 #
-# Nightly and on changes to this repo, the four packages are tested at main.
-# A manual run can pick another branch, tag or SHA for each package.
+# Every run has a branch name: the branch that was pushed or that the pull
+# request comes from, main for the nightly run, or the "branch" input. Each of
+# the five repos is tested at its branch of that name when it has one, and at
+# main otherwise. The package repos start a run with the "branch" input on
+# every push (their .github/workflows/integration.yml). A manual run can
+# instead give a branch, tag or SHA for each package.
 #
 # Everything runs on the newest supported SQLAlchemy series. The older series
 # get a leg each that runs sqlalchemy-dqlite only: its integration tests and
@@ -22,28 +26,36 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      branch:
+        description: Branch to use in every repo that has it (main elsewhere)
+        type: string
+        default: ""
+      source:
+        description: What started the run (shown in the summary)
+        type: string
+        default: ""
       wire-ref:
-        description: python-dqlite-wire branch, tag or SHA
+        description: python-dqlite-wire branch, tag or SHA (overrides "branch")
         type: string
-        default: main
+        default: ""
       client-ref:
-        description: python-dqlite-client branch, tag or SHA
+        description: python-dqlite-client branch, tag or SHA (overrides "branch")
         type: string
-        default: main
+        default: ""
       dbapi-ref:
-        description: python-dqlite-dbapi branch, tag or SHA
+        description: python-dqlite-dbapi branch, tag or SHA (overrides "branch")
         type: string
-        default: main
+        default: ""
       sqlalchemy-ref:
-        description: sqlalchemy-dqlite branch, tag or SHA
+        description: sqlalchemy-dqlite branch, tag or SHA (overrides "branch")
         type: string
-        default: main
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: integration-${{ github.event_name }}-${{ github.ref }}
+  group: integration-${{ github.event_name }}-${{ inputs.branch || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -66,34 +78,69 @@ jobs:
       # Keep ``uv run`` from re-resolving over the pinned SQLAlchemy series.
       UV_NO_SYNC: "1"
     steps:
-    # inputs.* is empty on every trigger but workflow_dispatch, hence
-    # the `|| 'main'` fallbacks.
+    # inputs.* is empty on every trigger but workflow_dispatch. An empty
+    # "dev" output leaves this repo at the commit that started the run.
+    - name: Pick the ref of each repo
+      id: refs
+      env:
+        BRANCH: ${{ inputs.branch || github.head_ref || github.ref_name }}
+        DEV_BRANCH: ${{ inputs.branch }}
+        WIRE_REF: ${{ inputs.wire-ref }}
+        CLIENT_REF: ${{ inputs.client-ref }}
+        DBAPI_REF: ${{ inputs.dbapi-ref }}
+        SQLALCHEMY_REF: ${{ inputs.sqlalchemy-ref }}
+        SOURCE: ${{ inputs.source }}
+      run: |
+        has_branch() {
+          local rc=0
+          git ls-remote --exit-code --heads \
+            "https://github.com/letsdiscodev/$1.git" "refs/heads/$2" >/dev/null || rc=$?
+          # 2: no such branch. Anything else is a failure to ask.
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then exit "$rc"; fi
+          return "$rc"
+        }
+        pick() {
+          local ref="$3"
+          if [ -z "$ref" ]; then
+            if has_branch "$2" "$BRANCH"; then ref="$BRANCH"; else ref=main; fi
+          fi
+          echo "$1=$ref" >> "$GITHUB_OUTPUT"
+        }
+        pick wire python-dqlite-wire "$WIRE_REF"
+        pick client python-dqlite-client "$CLIENT_REF"
+        pick dbapi python-dqlite-dbapi "$DBAPI_REF"
+        pick sqlalchemy sqlalchemy-dqlite "$SQLALCHEMY_REF"
+        if [ -n "$DEV_BRANCH" ] && has_branch python-dqlite-dev "$DEV_BRANCH"; then
+          echo "dev=$DEV_BRANCH" >> "$GITHUB_OUTPUT"
+        fi
+        echo "Branch \`$BRANCH\`${SOURCE:+, started by $SOURCE}" >> "$GITHUB_STEP_SUMMARY"
     - uses: actions/checkout@v6
       with:
+        ref: ${{ steps.refs.outputs.dev }}
         path: python-dqlite-dev
         persist-credentials: false
     - uses: actions/checkout@v6
       with:
         repository: letsdiscodev/python-dqlite-wire
-        ref: ${{ inputs.wire-ref || 'main' }}
+        ref: ${{ steps.refs.outputs.wire }}
         path: python-dqlite-wire
         persist-credentials: false
     - uses: actions/checkout@v6
       with:
         repository: letsdiscodev/python-dqlite-client
-        ref: ${{ inputs.client-ref || 'main' }}
+        ref: ${{ steps.refs.outputs.client }}
         path: python-dqlite-client
         persist-credentials: false
     - uses: actions/checkout@v6
       with:
         repository: letsdiscodev/python-dqlite-dbapi
-        ref: ${{ inputs.dbapi-ref || 'main' }}
+        ref: ${{ steps.refs.outputs.dbapi }}
         path: python-dqlite-dbapi
         persist-credentials: false
     - uses: actions/checkout@v6
       with:
         repository: letsdiscodev/sqlalchemy-dqlite
-        ref: ${{ inputs.sqlalchemy-ref || 'main' }}
+        ref: ${{ steps.refs.outputs.sqlalchemy }}
         path: sqlalchemy-dqlite
         persist-credentials: false
     - name: Commits under test
