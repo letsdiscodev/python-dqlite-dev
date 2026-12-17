@@ -200,7 +200,7 @@ run_package_tests() {
     if [ "$RUN_LINT" = true ]; then
         local lint_output
         printf "    ruff check... "
-        if lint_output=$(cd "$pkg_dir" && uv run ruff check src tests 2>&1); then
+        if lint_output=$(cd "$pkg_dir" && uv run --extra dev ruff check src tests 2>&1); then
             echo -e "${GREEN}OK${RESET}"
         else
             record_fail "$pkg: ruff check"
@@ -208,7 +208,7 @@ run_package_tests() {
         fi
 
         printf "    ruff format... "
-        if lint_output=$(cd "$pkg_dir" && uv run ruff format --check src tests 2>&1); then
+        if lint_output=$(cd "$pkg_dir" && uv run --extra dev ruff format --check src tests 2>&1); then
             echo -e "${GREEN}OK${RESET}"
         else
             record_fail "$pkg: ruff format"
@@ -216,7 +216,7 @@ run_package_tests() {
         fi
 
         printf "    mypy... "
-        if lint_output=$(cd "$pkg_dir" && uv run mypy src tests 2>&1); then
+        if lint_output=$(cd "$pkg_dir" && uv run --extra dev mypy src tests 2>&1); then
             echo -e "${GREEN}OK${RESET}"
         else
             record_fail "$pkg: mypy"
@@ -231,7 +231,7 @@ run_package_tests() {
     fi
 
     local output
-    if output=$(cd "$pkg_dir" && uv run pytest "${pytest_args[@]}" 2>&1); then
+    if output=$(cd "$pkg_dir" && uv run --extra dev pytest "${pytest_args[@]}" 2>&1); then
         local summary
         summary=$(echo "$output" | grep -E "^[0-9]+ passed" | tail -1)
         record_pass "$pkg: $summary"
@@ -249,7 +249,7 @@ run_package_tests() {
         && [ -d "$pkg_dir/tests/compliance" ]; then
         local sa_output
         printf "    SA compliance suite... "
-        if sa_output=$(cd "$pkg_dir" && uv run pytest tests/compliance/ -q 2>&1); then
+        if sa_output=$(cd "$pkg_dir" && uv run --extra dev pytest tests/compliance/ -q 2>&1); then
             local sa_summary
             sa_summary=$(echo "$sa_output" | grep -E "^[0-9]+ passed" | tail -1)
             echo -e "${GREEN}OK${RESET} ($sa_summary)"
@@ -364,7 +364,7 @@ if [ "$RUN_OPTIMIZE" = true ]; then
             opt_pytest_args+=(--ignore=tests/integration)
         fi
         if opt_output=$(cd "$pkg_dir" \
-                && PYTHONOPTIMIZE=1 uv run pytest "${opt_pytest_args[@]}" 2>&1); then
+                && PYTHONOPTIMIZE=1 uv run --extra dev pytest "${opt_pytest_args[@]}" 2>&1); then
             echo -e "${GREEN}OK${RESET}"
         else
             record_fail "$pkg: pytest under PYTHONOPTIMIZE=1"
